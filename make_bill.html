@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Make Bill - XYZ Store</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const searchItem = document.getElementById("searchItem");
+        const searchResults = document.getElementById("searchResults");
+        const cartBody = document.getElementById("cartBody");
+        const billTotal = document.getElementById("billTotal");
+        const generateBillBtn = document.getElementById("generateBill");
+        const downloadBillBtn = document.getElementById("downloadBill");
+        const sendWhatsAppBtn = document.getElementById("sendWhatsApp");
+        const billPreview = document.getElementById("billPreview");
+
+        const paymentMode = document.getElementById("paymentMode");
+        const udhaarForm = document.getElementById("udhaarForm");
+        const udhaarInfo = document.getElementById("udhaarInfo");
+        const billCustomerName = document.getElementById("billCustomerName");
+        const billCustomerPhone = document.getElementById("billCustomerPhone");
+
+        let cart = [];
+        let lastBill = null; // <-- Store last generated bill for WhatsApp
+
+        // Toggle Udhaar form
+        if (paymentMode) {
+            paymentMode.addEventListener("change", () => {
+              udhaarForm.classList.toggle("hidden", paymentMode.value !== "udhaar");
+            });
+        }
+
+        // --- SEARCH ITEMS ---
+        if (searchItem) {
+            searchItem.addEventListener("input", () => {
+              const stock = JSON.parse(localStorage.getItem("xyz_stock")) || [];
+              const query = searchItem.value.trim().toLowerCase();
+              searchResults.innerHTML = "";
+              if (!query) return searchResults.classList.add("hidden");
+
+              const filtered = stock.filter(item => item.name.toLowerCase().includes(query));
+              if (filtered.length) {
+                filtered.forEach(item => {
+                  const li = document.createElement("li");
+                  li.textContent = `${item.name} (₹${item.price}, ${item.quantity} left)`;
+                  li.className = "px-3 py-2 hover:bg-gray-100 cursor-pointer";
+                  li.addEventListener("click", () => addToCart(item));
+                  searchResults.appendChild(li);
+                });
+                searchResults.classList.remove("hidden");
+              } else {
+                searchResults.classList.add("hidden");
+              }
+            });
+        }
+
+        function addToCart(item) {
+          searchResults.classList.add("hidden");
+          searchItem.value = "";
+
+          const existing = cart.find(i => i.id === item.id);
+          if (existing) {
+            if (existing.qty < item.quantity) {
+              existing.qty++;
+            } else {
+              alert(`❌ Only ${item.quantity} in stock!`);
+              return;
+            }
+          } else {
+            cart.push({ id: item.id, name: item.name, price: item.price, qty: 1, stockQty: item.quantity });
+          }
+          renderCart();
+        }
+
+        function renderCart() {
+          cartBody.innerHTML = "";
+          let total = 0;
+
+          cart.forEach((item, index) => {
+            const tr = document.createElement("tr");
+            const itemTotal = item.price * item.qty;
+            total += itemTotal;
+
+            tr.innerHTML = `
+              <td class="border p-1">${item.name}</td>
+              <td class="border p-1">
+                <input type="number" min="1" max="${item.stockQty}" value="${item.qty}"
+                class="w-16 border rounded text-center" 
+                onchange="updateQty(${index}, this.value)">
+              </td>
+              <td class="border p-1">₹${item.price}</td>
+              <td class="border p-1">₹${itemTotal.toFixed(2)}</td>
+              <td class="border p-1 text-center">
+                <button onclick="removeItem(${index})" class="text-red-500 font-bold">✖</button>
+              </td>
+            `;
+            cartBody.appendChild(tr);
+          });
+
+          billTotal.textContent = total.toFixed(2);
+        }
+
+        window.updateQty = function (index, newQty) {
+          newQty = parseInt(newQty);
+          if (newQty <= 0 || newQty > cart[index].stockQty) {
+            alert(`❌ Invalid quantity. Only ${cart[index].stockQty} available.`);
+            return renderCart();
+          }
+          cart[index].qty = newQty;
+          renderCart();
+        };
+
+        window.removeItem = function (index) {
+          cart.splice(index, 1);
+          renderCart();
+        };
+
+        // --- GENERATE BILL ---
+        if (generateBillBtn) {
+            generateBillBtn.addEventListener("click", () => {
+              if (cart.length === 0) return alert("🛒 Add at least one item!");
+
+              const mode = paymentMode.value;
+              const custName = document.getElementById("custName").value.trim();
+              const custPhone = document.getElementById("custPhone").value.trim();
+              const totalAmount = parseFloat(billTotal.textContent);
+
+              if (mode === "udhaar" && (!custName || !custPhone)) {
+                return alert("📋 Enter customer details for Udhaar bill.");
+              }
+
+              let stock = JSON.parse(localStorage.getItem("xyz_stock")) || [];
+
+              try {
+                  cart.forEach(item => {
+                    const found = stock.find(s => s.id === item.id);
+                    if (found) {
+                      if (found.quantity < item.qty) {
+                        alert(`❌ Not enough stock for ${item.name}`);
+                        throw new Error("Stock error");
+                      }
+                      found.quantity -= item.qty;
+                    }
+                  });
+              } catch (e) {
+                  if (e.message === "Stock error") return;
+                  throw e;
+              }
+
+              localStorage.setItem("xyz_stock", JSON.stringify(stock));
+
+              const now = new Date();
+              const dateStr = now.toISOString(); // <-- store full date for udhaar tracking
+
+              lastBill = { // <-- save last bill here
+                date: dateStr, 
+                time: now.toLocaleTimeString(),
+                items: cart.map(i => ({...i})), // clone cart
+                total: totalAmount,
+                payment: mode,
+                customerName: mode === "udhaar" ? custName : null,
+                phone: mode === "udhaar" ? custPhone : null, // <-- fixed key for udhaar.html
+              };
+
+              let sales = JSON.parse(localStorage.getItem("xyz_sales")) || [];
+              sales.push(lastBill);
+              localStorage.setItem("xyz_sales", JSON.stringify(sales));
+
+              document.getElementById("billDate").textContent = `${new Date(lastBill.date).toLocaleDateString()} ${lastBill.time}`;
+              document.getElementById("billPayment").textContent = mode.toUpperCase();
+              document.getElementById("billItems").innerHTML = lastBill.items.map(i =>
+                `<tr><td class='border p-1'>${i.name}</td><td class='border p-1'>${i.qty}</td><td class='border p-1'>₹${i.price}</td><td class='border p-1'>₹${(i.price * i.qty).toFixed(2)}</td></tr>`
+              ).join("");
+              document.getElementById("billTotalFinal").textContent = lastBill.total.toFixed(2);
+
+              if (mode === "udhaar") {
+                udhaarInfo.classList.remove("hidden");
+                billCustomerName.textContent = custName;
+                billCustomerPhone.textContent = custPhone;
+              } else {
+                udhaarInfo.classList.add("hidden");
+              }
+
+              cart = [];
+              renderCart();
+              document.getElementById("custName").value = "";
+              document.getElementById("custPhone").value = "";
+              
+              billPreview.classList.remove("hidden");
+              downloadBillBtn.classList.remove("hidden");
+              sendWhatsAppBtn.classList.remove("hidden");
+            });
+        }
+
+        // --- DOWNLOAD PDF ---
+        if (downloadBillBtn) {
+            downloadBillBtn.addEventListener("click", async () => {
+                const element = document.getElementById("billPreview");
+                const opt = {
+                    margin: [0.2, 0.2, 0.2, 0.2],
+                    filename: `XYZ_Bill_${Date.now()}.pdf`,
+                    image: { type: "jpeg", quality: 1 },
+                    html2canvas: { scale: 4, useCORS: true, scrollX: 0, scrollY: 0 },
+                    jsPDF: { unit: "in", format: "a4", orientation: "portrait" }
+                };
+                await html2pdf().set(opt).from(element).save();
+            });
+        }
+
+        // --- SEND WHATSAPP AS TEXT ---
+        if (sendWhatsAppBtn) {
+            sendWhatsAppBtn.addEventListener("click", () => {
+                if(!lastBill || lastBill.items.length === 0) return alert("🛒 No items in bill to send!");
+
+                const phone = prompt("📱 Enter customer's WhatsApp number (with country code, e.g., 91xxxxxxxxxx):");
+                if (!phone) return;
+
+                let msg = `🧾 *XYZ Store Bill*\n\n`;
+
+                lastBill.items.forEach(item => {
+                    msg += `${item.name} | Qty: ${item.qty} | ₹${item.price} | Total: ₹${(item.price * item.qty).toFixed(2)}\n`;
+                });
+
+                msg += `\n💰 Total: ₹${lastBill.total}\n`;
+                msg += `💳 Payment Mode: ${lastBill.payment.toUpperCase()}`;
+                if(lastBill.payment === "udhaar"){
+                    msg += `\n📋 Customer: ${lastBill.customerName}\n📱 Phone: ${lastBill.phone}`;
+                }
+
+                window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, "_blank");
+            });
+        }
+
+        renderCart();
+    });
+  </script>
+</head>
+<body class="bg-gray-100 min-h-screen p-4">
+
+  <div class="max-w-3xl mx-auto bg-white p-6 rounded-2xl shadow">
+    <div class="flex justify-between items-center mb-6">
+      <h1 class="text-2xl font-bold">💰 Make Bill</h1>
+      <a href="index.html" class="bg-gray-400 hover:bg-gray-500 text-white px-3 py-2 rounded-lg">🏠 Home</a>
+    </div>
+
+    <input type="text" id="searchItem" placeholder="🔍 Search item by name" 
+           class="w-full border px-3 py-2 rounded-lg mb-3">
+
+    <ul id="searchResults" class="border rounded-lg mb-4 max-h-40 overflow-y-auto hidden"></ul>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm border">
+        <thead class="bg-gray-200">
+          <tr>
+            <th class="p-2 border">Item</th>
+            <th class="p-2 border">Qty</th>
+            <th class="p-2 border">Price</th>
+            <th class="p-2 border">Total</th>
+            <th class="p-2 border">Remove</th>
+          </tr>
+        </thead>
+        <tbody id="cartBody"></tbody>
+      </table>
+    </div>
+
+    <div class="mt-4">
+      <h2 class="text-lg font-semibold">Total: ₹<span id="billTotal">0</span></h2>
+
+      <div class="mt-3">
+        <label class="font-semibold block mb-1">Payment Mode</label>
+        <select id="paymentMode" class="w-full border px-3 py-2 rounded-lg">
+          <option value="cash">💵 Cash</option>
+          <option value="online">💳 Online</option>
+          <option value="udhaar">📋 Udhaar</option>
+        </select>
+      </div>
+
+      <div id="udhaarForm" class="mt-3 hidden">
+        <label class="block text-sm mb-1">Customer Name</label>
+        <input type="text" id="custName" class="border w-full px-3 py-2 rounded-lg mb-2" placeholder="Enter name">
+        <label class="block text-sm mb-1">Phone Number</label>
+        <input type="text" id="custPhone" class="border w-full px-3 py-2 rounded-lg" placeholder="Enter phone">
+      </div>
+    </div>
+
+    <div class="flex flex-wrap gap-3 mt-5">
+      <button id="generateBill" class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg">📄 Generate Bill</button>
+      <button id="downloadBill" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg hidden">⬇️ Download PDF</button>
+      <button id="sendWhatsApp" class="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg hidden">📤 Send on WhatsApp</button>
+    </div>
+
+    <div id="billPreview" class="hidden mt-8 border rounded-lg p-4 bg-white shadow-lg w-full text-sm"> 
+        <h2 class="text-2xl font-bold mb-2 text-center">XYZ Store</h2>
+        <p class="text-sm mb-2 text-center">Date: <span id="billDate"></span></p>
+
+        <div id="udhaarInfo" class="mb-2 p-2 bg-red-100 rounded hidden text-center">
+            <p class="font-semibold text-red-700">📋 UDHAAR BILL</p>
+            <p class="text-sm">Customer: <span id="billCustomerName"></span></p>
+            <p class="text-sm">Phone: <span id="billCustomerPhone"></span></p>
+        </div>
+        
+        <table class="w-full text-sm border mb-3">
+            <thead class="bg-gray-100">
+            <tr>
+                <th class="border p-1">Item</th>
+                <th class="border p-1">Qty</th>
+                <th class="border p-1">Price</th>
+                <th class="border p-1">Total</th>
+            </tr>
+            </thead>
+            <tbody id="billItems"></tbody>
+        </table>
+        <p class="text-lg font-semibold text-right">Total: ₹<span id="billTotalFinal"></span></p>
+        <p class="text-sm mt-2 text-right">Payment: <span id="billPayment"></span></p>
+    </div>
+
+  </div>
+</body>
+</html>

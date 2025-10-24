@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>📦 XYZ Store - Stock List</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+document.addEventListener('DOMContentLoaded', () => {
+  const stockTableBody = document.getElementById("stockTableBody");
+  const searchInput = document.getElementById("searchInput");
+
+  let stockData = JSON.parse(localStorage.getItem("xyz_stock")) || [];
+
+  function renderStock(filter = "") {
+    const filteredStock = stockData.filter(item =>
+      item.name?.toLowerCase().includes(filter.toLowerCase())
+    );
+
+    stockTableBody.innerHTML = "";
+
+    if (filteredStock.length === 0) {
+      stockTableBody.innerHTML = `
+        <tr>
+          <td colspan="4" class="text-center py-4 text-gray-500">No stock found 📭</td>
+        </tr>`;
+      return;
+    }
+
+    filteredStock.forEach((item, index) => {
+      const lowStock = item.threshold && item.quantity < item.threshold;
+      const row = document.createElement("tr");
+      row.className = lowStock ? "bg-red-50" : "bg-white";
+      row.innerHTML = `
+        <td class="border px-4 py-2 text-center">${index + 1}</td>
+        <td class="border px-4 py-2">${item.name || "Unnamed Item"}</td>
+        <td class="border px-4 py-2 text-center">${item.quantity ?? 0}</td>
+        <td class="border px-4 py-2 text-center text-gray-600">₹${item.price ?? "-"}</td>
+      `;
+      stockTableBody.appendChild(row);
+    });
+  }
+
+  // Initial render
+  renderStock();
+
+  // Search filter
+  searchInput.addEventListener("input", (e) => {
+    renderStock(e.target.value);
+  });
+});
+  </script>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center p-4">
+
+  <h1 class="text-3xl font-bold text-gray-800 mb-6">📦 Current Stock</h1>
+
+  <!-- 🔍 Search Bar -->
+  <div class="w-full max-w-3xl mb-4 flex">
+    <input id="searchInput" type="text" placeholder="🔍 Search item by name..."
+      class="flex-1 px-4 py-3 border border-gray-300 rounded-l-xl focus:outline-none focus:ring-2 focus:ring-blue-400">
+    <button
+      class="bg-blue-500 hover:bg-blue-600 text-white px-5 rounded-r-xl font-semibold shadow transition">Search</button>
+  </div>
+
+  <div class="bg-white rounded-2xl shadow-lg w-full max-w-3xl overflow-hidden">
+    <table class="w-full border-collapse">
+      <thead>
+        <tr class="bg-blue-500 text-white">
+          <th class="border px-4 py-2">#</th>
+          <th class="border px-4 py-2 text-left">Item Name</th>
+          <th class="border px-4 py-2 text-center">Quantity</th>
+          <th class="border px-4 py-2 text-center">Price</th>
+        </tr>
+      </thead>
+      <tbody id="stockTableBody" class="text-gray-700"></tbody>
+    </table>
+  </div>
+
+  <a href="index.html"
+    class="mt-6 bg-gray-700 hover:bg-gray-800 text-white px-6 py-3 rounded-xl text-lg font-semibold shadow-lg transition">⬅️
+    Back to Home</a>
+
+</body>
+</html>

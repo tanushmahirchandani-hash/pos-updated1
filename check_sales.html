@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Check Sales - XYZ Store</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const salesContainer = document.getElementById("salesContainer");
+        const totalSalesEl = document.getElementById("totalSales");
+        const totalBillsEl = document.getElementById("totalBills");
+        const filterDate = document.getElementById("filterDate");
+        const filterPayment = document.getElementById("filterPayment");
+        const applyFilter = document.getElementById("applyFilter");
+
+        function loadSales() {
+          // FIX: The sales data should be stored under 'xyz_sales'
+          return JSON.parse(localStorage.getItem("xyz_sales")) || []; 
+        }
+
+        function renderSales(filterDateVal = "", paymentMethod = "all") {
+          const sales = loadSales();
+          let filtered = sales;
+
+          // Filter by date (YYYY-MM-DD format)
+          if (filterDateVal) {
+            // FIX: Sale date is now YYYY-MM-DD to match the input value
+            filtered = filtered.filter(s => s.date === filterDateVal); 
+          }
+
+          // Filter by payment method
+          if (paymentMethod !== "all") {
+            filtered = filtered.filter(s => s.payment.toLowerCase() === paymentMethod.toLowerCase());
+          }
+
+          // Render bills
+          salesContainer.innerHTML = "";
+          let totalAmount = 0;
+
+          if (filtered.length === 0) {
+            salesContainer.innerHTML = `<p class="text-gray-500 text-center py-4">No sales found for the current filter criteria.</p>`;
+          }
+
+          filtered.forEach((sale, index) => {
+            totalAmount += sale.total;
+
+            const div = document.createElement("div");
+            div.className = "border-b border-gray-200 py-2";
+            div.innerHTML = `
+              <div class="flex justify-between items-center">
+                <div>
+                  <p class="font-semibold">🧾 Bill #${index + 1}</p>
+                  <p class="text-sm text-gray-500">${sale.date} ${sale.time ? `(${sale.time})` : ''} | ${sale.payment.toUpperCase()}</p>
+                  ${sale.payment.toLowerCase() === "udhaar" && sale.customerName && sale.customerPhone ? `<p class="text-red-500 text-sm">👤 ${sale.customerName} - 📞 ${sale.customerPhone}</p>` : ""}
+                </div>
+                <p class="font-bold text-green-600">₹${sale.total.toFixed(2)}</p>
+              </div>
+            `;
+            salesContainer.appendChild(div);
+          });
+
+          totalSalesEl.textContent = `Total Sales: ₹${totalAmount.toFixed(2)}`;
+          totalBillsEl.textContent = `Total Bills: ${filtered.length}`;
+        }
+
+        if (applyFilter) {
+            applyFilter.addEventListener("click", () => {
+              const dateVal = filterDate.value;
+              const paymentVal = filterPayment.value;
+              renderSales(dateVal, paymentVal);
+            });
+        }
+
+        // Auto-load on page open
+        renderSales();
+    });
+  </script>
+</head>
+<body class="bg-gray-100 min-h-screen p-4">
+
+  <div class="flex justify-between items-center mb-6">
+    <h1 class="text-2xl font-bold">📈 Check Sales</h1>
+    <a href="index.html" class="bg-gray-400 text-white px-4 py-2 rounded-lg hover:bg-gray-500">🏠 Home</a>
+  </div>
+
+  <div class="bg-white p-4 rounded-2xl shadow mb-4">
+    <div class="grid grid-cols-2 gap-4">
+      <div>
+        <label class="font-semibold block mb-1">Filter by Date</label>
+        <input type="date" id="filterDate" class="border w-full rounded-lg px-3 py-2">
+      </div>
+      <div>
+        <label class="font-semibold block mb-1">Payment Method</label>
+        <select id="filterPayment" class="border w-full rounded-lg px-3 py-2">
+          <option value="all">All</option>
+          <option value="cash">Cash</option>
+          <option value="online">Online</option>
+          <option value="udhaar">Udhaar</option>
+        </select>
+      </div>
+    </div>
+    <button id="applyFilter" class="mt-3 w-full bg-blue-500 hover:bg-blue-600 text-white font-semibold py-2 rounded-lg">🔍 Apply Filter</button>
+  </div>
+
+  <div id="summary" class="bg-white p-4 rounded-2xl shadow mb-4">
+    <p id="totalSales" class="text-lg font-bold mb-1">Total Sales: ₹0.00</p>
+    <p id="totalBills" class="text-sm text-gray-600">Total Bills: 0</p>
+  </div>
+
+  <div id="salesContainer" class="bg-white p-4 rounded-2xl shadow">
+    </div>
+</body>
+</html>

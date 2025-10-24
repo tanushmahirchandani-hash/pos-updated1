@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Add Stock - XYZ Store</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // ---------- CAMERA SETUP ----------
+        const video = document.getElementById("camera");
+        const captureBtn = document.getElementById("captureBtn");
+        const snapshot = document.getElementById("snapshot");
+        const previewImg = document.getElementById("previewImg");
+        let capturedImage = null; // We still capture the image for the preview, but won't save it to storage.
+
+        async function startRearCamera() {
+          try {
+            // 🔍 Step 1: List all available devices to find the rear camera's Device ID.
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const videoDevices = devices.filter(device => device.kind === "videoinput");
+
+            // 🎯 Step 2: Try to find the back camera by label.
+            const backCamera = videoDevices.find(device =>
+              device.label.toLowerCase().includes("back") ||
+              device.label.toLowerCase().includes("rear") ||
+              device.label.toLowerCase().includes("environment")
+            );
+
+            let constraints;
+
+            if (backCamera) {
+                // Option 1: Request by precise deviceId (most accurate if label is available)
+                constraints = {
+                    video: { deviceId: { exact: backCamera.deviceId } }
+                };
+            } else {
+                // Option 2: Fallback to the 'exact: "environment"' facing mode (the most forceful standard request)
+                constraints = {
+                    video: { facingMode: { exact: "environment" } }
+                };
+            }
+
+            // 🚀 Step 3: Start stream with the determined constraints
+            const stream = await navigator.mediaDevices.getUserMedia(constraints);
+            video.srcObject = stream;
+          } catch (err) {
+            console.error("Camera error (Exact Rear Failed):", err);
+            // Final Fallback: If 'exact: "environment"' fails, try a simple generic request.
+            try {
+                const fallbackConstraints = { video: true };
+                const stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
+                video.srcObject = stream;
+            } catch (fallbackErr) {
+                console.error("Camera error (Generic Fallback Failed):", fallbackErr);
+                alert("Unable to access the rear camera. Please check permissions or try again.");
+            }
+          }
+        }
+
+        // Start the camera
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          startRearCamera();
+        } else {
+          alert("Camera not supported in this browser.");
+        }
+
+        // Capture photo
+        if (captureBtn) {
+            captureBtn.addEventListener("click", () => {
+              const context = snapshot.getContext("2d");
+              snapshot.width = video.videoWidth;
+              snapshot.height = video.videoHeight;
+              context.drawImage(video, 0, 0, snapshot.width, snapshot.height);
+              capturedImage = snapshot.toDataURL("image/png");
+              previewImg.src = capturedImage;
+              previewImg.classList.remove("hidden");
+            });
+        }
+
+        // ---------- SAVE STOCK ----------
+        const stockForm = document.getElementById("stockForm");
+        const successMsg = document.getElementById("successMsg");
+
+        if (stockForm) {
+            stockForm.addEventListener("submit", e => {
+              e.preventDefault();
+
+              let stock = JSON.parse(localStorage.getItem("xyz_stock")) || [];
+              let notifications = JSON.parse(localStorage.getItem("xyz_notifications")) || [];
+
+              const name = document.getElementById("name").value.trim();
+              const price = parseFloat(document.getElementById("price").value);
+              const quantity = parseInt(document.getElementById("quantity").value);
+              const threshold = parseInt(document.getElementById("threshold").value) || null;
+
+              // Generate ID
+              const id = "XYZ" + String(stock.length + 1).padStart(3, "0");
+
+              // Create item object
+              // FIX: Removed 'image: capturedImage' to prevent QuotaExceededError
+              const item = { 
+                id, 
+                name, 
+                price, 
+                quantity, 
+                threshold,
+                hasImage: !!capturedImage // Store a boolean flag instead of the huge string
+              }; 
+
+              // Save to localStorage
+              stock.push(item);
+              localStorage.setItem("xyz_stock", JSON.stringify(stock));
+
+              // Notification if below threshold
+              if (threshold && quantity < threshold) {
+                const today = new Date().toLocaleDateString();
+                notifications.push({
+                  type: "low_stock",
+                  message: `Item "${name}" below threshold (${quantity} left)`,
+                  date: today
+                });
+                localStorage.setItem("xyz_notifications", JSON.stringify(notifications));
+              }
+
+              // Success message
+              successMsg.classList.remove("hidden");
+              stockForm.reset();
+              capturedImage = null;
+              previewImg.classList.add("hidden");
+
+              // Hide success message after 3 seconds
+              setTimeout(() => successMsg.classList.add("hidden"), 3000);
+            });
+        }
+    });
+  </script>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center p-4">
+
+  <div class="w-full max-w-xl flex justify-between items-center mb-6">
+    <h1 class="text-2xl font-bold text-gray-800">📦 Add New Stock</h1>
+    <a href="index.html" class="bg-gray-400 hover:bg-gray-500 text-white px-3 py-2 rounded-lg">🏠 Home</a>
+  </div>
+
+  <div class="bg-white p-4 rounded-2xl shadow w-full max-w-md mb-4 text-center">
+    <video id="camera" autoplay playsinline class="w-full rounded-xl border border-gray-300"></video>
+    <canvas id="snapshot" class="hidden"></canvas>
+    <button id="captureBtn" class="mt-3 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg">
+      📸 Capture Photo
+    </button>
+    <img id="previewImg" class="mt-3 w-full hidden rounded-xl border border-gray-300" alt="Preview">
+  </div>
+
+  <form id="stockForm" class="bg-white p-6 rounded-2xl shadow w-full max-w-md">
+    <p id="successMsg" class="text-green-500 font-semibold mb-4 hidden">✅ Stock added successfully!</p>
+    
+    <div class="mb-3">
+      <label class="block text-sm font-semibold mb-1">Item Name</label>
+      <input type="text" id="name" required class="w-full border rounded-lg px-3 py-2" placeholder="Enter product name">
+    </div>
+    <div class="mb-3">
+      <label class="block text-sm font-semibold mb-1">Price (₹)</label>
+      <input type="number" id="price" required class="w-full border rounded-lg px-3 py-2" placeholder="Enter price">
+    </div>
+    <div class="mb-3">
+      <label class="block text-sm font-semibold mb-1">Quantity</label>
+      <input type="number" id="quantity" required class="w-full border rounded-lg px-3 py-2" placeholder="Enter quantity">
+    </div>
+    <div class="mb-3">
+      <label class="block text-sm font-semibold mb-1">Threshold (optional)</label>
+      <input type="number" id="threshold" class="w-full border rounded-lg px-3 py-2" placeholder="Low stock warning level">
+    </div>
+
+    <button type="submit" class="w-full bg-green-500 hover:bg-green-600 text-white font-semibold py-2 rounded-lg">
+      ➕ Add Item to Stock
+    </button>
+  </form>
+</body>
+</html>
